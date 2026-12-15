@@ -23,9 +23,7 @@ import com.intellij.gwt.module.GwtModulesManager;
 import com.intellij.gwt.module.model.GwtModule;
 import com.intellij.gwt.sdk.GwtVersion;
 import consulo.annotation.component.ExtensionImpl;
-import consulo.application.ApplicationManager;
 import consulo.application.ReadAction;
-import consulo.application.util.function.Processor;
 import consulo.compiler.*;
 import consulo.compiler.scope.CompileScope;
 import consulo.compiler.util.CompilerUtil;
@@ -48,7 +46,7 @@ import consulo.util.io.FileUtil;
 import consulo.util.lang.ExceptionUtil;
 import consulo.util.lang.Pair;
 import consulo.util.lang.StringUtil;
-import consulo.util.lang.ref.Ref;
+import consulo.util.lang.ref.SimpleReference;
 import consulo.virtualFileSystem.VirtualFile;
 import consulo.virtualFileSystem.util.PathsList;
 import jakarta.annotation.Nonnull;
@@ -96,39 +94,36 @@ public class GwtCompiler implements ClassInstrumentingCompiler {
     @Override
     @Nonnull
     public ProcessingItem[] getProcessingItems(final CompileContext context) {
-        final ArrayList<ProcessingItem> result = new ArrayList<ProcessingItem>();
-        ApplicationManager.getApplication().runReadAction(new Runnable() {
-            @Override
-            public void run() {
-                CompilerManager compilerConfiguration = CompilerManager.getInstance(myProject);
-                final Module[] modules = context.getCompileScope().getAffectedModules();
-                for (Module module : modules) {
-                    GoogleGwtModuleExtension extension = ModuleUtilCore.getExtension(module, GoogleGwtModuleExtension.class);
-                    if (extension == null || !extension.isRunGwtCompilerOnMake()) {
+        List<ProcessingItem> result = new ArrayList<>();
+        ReadAction.run(() -> {
+            CompilerManager compilerConfiguration = CompilerManager.getInstance(myProject);
+            final Module[] modules = context.getCompileScope().getAffectedModules();
+            for (Module module : modules) {
+                GoogleGwtModuleExtension extension = ModuleUtilCore.getExtension(module, GoogleGwtModuleExtension.class);
+                if (extension == null || !extension.isRunGwtCompilerOnMake()) {
+                    continue;
+                }
+                final GwtModule[] gwtModules = myGwtModulesManager.getGwtModules(module);
+                for (GwtModule gwtModule : gwtModules) {
+                    /*if(myGwtModulesManager.isLibraryModule(gwtModule))
+                    {
+                        if(LOG.isDebugEnabled())
+                        {
+                            LOG.debug("GWT module " + gwtModule.getQualifiedName() + " has not entry points and html files so it won't be " +
+                                    "compiled.");
+                        }
+                        continue;
+                    }*/
+
+                    VirtualFile moduleFile = gwtModule.getModuleFile();
+                    if (compilerConfiguration.isExcludedFromCompilation(moduleFile.toNioPath())) {
+                        if (LOG.isDebugEnabled()) {
+                            LOG.debug("GWT module '" + gwtModule.getQualifiedName() + "' is excluded from compilation.");
+                        }
                         continue;
                     }
-                    final GwtModule[] gwtModules = myGwtModulesManager.getGwtModules(module);
-                    for (GwtModule gwtModule : gwtModules) {
-                        /*if(myGwtModulesManager.isLibraryModule(gwtModule))
-						{
-							if(LOG.isDebugEnabled())
-							{
-								LOG.debug("GWT module " + gwtModule.getQualifiedName() + " has not entry points and html files so it won't be " +
-										"compiled.");
-							}
-							continue;
-						}*/
 
-                        VirtualFile moduleFile = gwtModule.getModuleFile();
-                        if (compilerConfiguration.isExcludedFromCompilation(moduleFile.toNioPath())) {
-                            if (LOG.isDebugEnabled()) {
-                                LOG.debug("GWT module '" + gwtModule.getQualifiedName() + "' is excluded from compilation.");
-                            }
-                            continue;
-                        }
-
-                        extension.addFilesForCompilation(gwtModule, result);
-                    }
+                    extension.addFilesForCompilation(gwtModule, result);
                 }
             }
         });
@@ -137,14 +132,13 @@ public class GwtCompiler implements ClassInstrumentingCompiler {
 
     @Override
     public ProcessingItem[] process(final CompileContext context, ProcessingItem[] items) {
-        MultiValuesMap<Pair<GoogleGwtModuleExtension, GwtModule>, GwtModuleFileProcessingItem> module2Items = new MultiValuesMap<Pair<GoogleGwtModuleExtension, GwtModule>,
-            GwtModuleFileProcessingItem>();
+        MultiValuesMap<Pair<GoogleGwtModuleExtension, GwtModule>, GwtModuleFileProcessingItem> module2Items = new MultiValuesMap<>();
         for (ProcessingItem item : items) {
             final GwtModuleFileProcessingItem processingItem = (GwtModuleFileProcessingItem) item;
             module2Items.put(Pair.create(processingItem.getFacet(), processingItem.getModule()), processingItem);
         }
 
-        final ArrayList<ProcessingItem> compiled = new ArrayList<ProcessingItem>();
+        List<ProcessingItem> compiled = new ArrayList<>();
 
         for (Pair<GoogleGwtModuleExtension, GwtModule> pair : module2Items.keySet()) {
             if (compile(context, pair.getFirst(), pair.getSecond())) {
@@ -156,11 +150,10 @@ public class GwtCompiler implements ClassInstrumentingCompiler {
     }
 
     private static boolean compile(final CompileContext context, final GoogleGwtModuleExtension extension, final GwtModule gwtModule) {
-        final Ref<VirtualFile> gwtModuleFile = Ref.create(null);
-        final Ref<File> outputDirRef = Ref.create(null);
-        final Ref<String> gwtModuleName = Ref.create(null);
-        final Module module = ReadAction.compute(() ->
-        {
+        final SimpleReference<VirtualFile> gwtModuleFile = SimpleReference.create(null);
+        final SimpleReference<File> outputDirRef = SimpleReference.create(null);
+        final SimpleReference<String> gwtModuleName = SimpleReference.create(null);
+        final Module module = ReadAction.compute(() -> {
             gwtModuleName.set(gwtModule.getQualifiedName());
             gwtModuleFile.set(gwtModule.getModuleFile());
             outputDirRef.set(GwtCompilerPaths.getOutputDirectory(extension));
@@ -203,16 +196,13 @@ public class GwtCompiler implements ClassInstrumentingCompiler {
         }
 
         // we need this, due gwt compiler set nocache file timestamp equal to gwt module file, ignored other sources
-        FileUtil.visitFiles(outputDir, new Processor<File>() {
-            @Override
-            public boolean process(File file) {
-                if (StringUtil.endsWith(file.getName(), "nocache.js")) {
-                    file.setLastModified(System.currentTimeMillis());
-                    LOG.info("Updating timestamp for " + file.getPath());
-                    return true;
-                }
+        FileUtil.visitFiles(outputDir, file -> {
+            if (StringUtil.endsWith(file.getName(), "nocache.js")) {
+                file.setLastModified(System.currentTimeMillis());
+                LOG.info("Updating timestamp for " + file.getPath());
                 return true;
             }
+            return true;
         });
 
         CompilerUtil.refreshDirectories(Collections.singletonList(outputDir.toPath()));
