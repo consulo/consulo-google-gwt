@@ -16,6 +16,7 @@
 
 package com.intellij.gwt.impl.i18n;
 
+import com.intellij.java.impl.codeInsight.CodeInsightUtil;
 import com.intellij.gwt.base.i18n.GwtI18nUtil;
 import com.intellij.gwt.module.GwtModulesManager;
 import com.intellij.gwt.sdk.GwtVersion;
@@ -156,26 +157,29 @@ public class GwtResourceBundleManager extends ResourceBundleManager
 		{
 			TemplateBuilder builder = TemplateBuilderFactory.getInstance().createTemplateBuilder(method);
 			CreateFromUsageUtils.setupMethodParameters(method, builder, parameters[0], PsiSubstitutor.EMPTY, parameters);
-			method = CodeInsightUtilCore.forcePsiPostprocessAndRestoreElement(method);
+			PsiMethod createdMethod = CodeInsightUtilCore.forcePsiPostprocessAndRestoreElement(method);
 
-			final OpenFileDescriptor descriptor = OpenFileDescriptorFactory.getInstance(myProject).builder(virtualFile).offset(method.getTextRange().getStartOffset()).build();
+			final OpenFileDescriptor descriptor = OpenFileDescriptorFactory.getInstance(myProject).builder(virtualFile).offset(createdMethod.getTextRange().getStartOffset()).build();
 
 			Document document = PsiDocumentManager.getInstance(myProject).getDocument(psiFile);
 			LOG.assertTrue(document != null);
-			RangeMarker methodRange = document.createRangeMarker(method.getTextRange());
-			final Editor editor = FileEditorManager.getInstance(myProject).openTextEditor(descriptor, true);
+			RangeMarker methodRange = document.createRangeMarker(createdMethod.getTextRange());
 			final Template template = TemplateManager.getInstance(myProject).createTemplate("", "");
 
-			editor.getCaretModel().moveToOffset(methodRange.getStartOffset());
-			editor.getDocument().deleteString(methodRange.getStartOffset(), methodRange.getEndOffset());
-
-			ApplicationManager.getApplication().invokeLater(new Runnable()
+			// the editor is not available at once, the template is started in own command when the file is opened
+			CodeInsightUtil.runInEditor(myProject, createdMethod, FileEditorManager.getInstance(myProject).openTextEditorAsync(descriptor, true), editor ->
 			{
-				@Override
-				public void run()
+				editor.getCaretModel().moveToOffset(methodRange.getStartOffset());
+				editor.getDocument().deleteString(methodRange.getStartOffset(), methodRange.getEndOffset());
+
+				ApplicationManager.getApplication().invokeLater(new Runnable()
 				{
-					TemplateManager.getInstance(myProject).startTemplate(editor, template);
-				}
+					@Override
+					public void run()
+					{
+						TemplateManager.getInstance(myProject).startTemplate(editor, template);
+					}
+				});
 			});
 		}
 	}

@@ -16,6 +16,8 @@
 
 package com.intellij.gwt.impl.i18n;
 
+import consulo.language.psi.PsiFile;
+import consulo.navigation.NavigationRunner;
 import com.intellij.gwt.base.i18n.GwtI18nUtil;
 import com.intellij.java.language.psi.PsiClass;
 import com.intellij.java.language.psi.PsiMethod;
@@ -72,7 +74,8 @@ public class PropertiesInterfaceAnnotator implements Annotator {
     private static final Implementable<PsiClass, PropertiesFile> IMPLEMENTABLE_PROPERTIES_CLASS = new Implementable<PsiClass, PropertiesFile>() {
         @Override
         public void navigate(final PropertiesFile target) {
-            target.getContainingFile().navigate(true);
+            PsiFile file = target.getContainingFile();
+            NavigationRunner.navigate(file.getProject(), file, true);
         }
 
         @Override

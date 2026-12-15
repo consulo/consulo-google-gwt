@@ -178,8 +178,11 @@ public class GwtInconsistentAsyncInterfaceInspection extends BaseGwtInspection {
                 PsiMethod method = RemoteServiceUtil.copyMethodToSync(myMethod, mySync);
                 PsiElement reformatted = CodeStyleManager.getInstance(project).reformat(method);
                 OpenFileDescriptor fileDescriptor = OpenFileDescriptorFactory.getInstance(project).builder(file).build();
-                Editor editor = FileEditorManager.getInstance(project).openTextEditor(fileDescriptor, true);
-                if (editor != null) {
+                // the editor is not available at once, the caret is placed when the file is opened
+                FileEditorManager.getInstance(project).openTextEditorAsync(fileDescriptor, true).whenCompleteAsync((editor, error) -> {
+                    if (error != null || editor == null || editor.isDisposed() || project.isDisposed() || !reformatted.isValid()) {
+                        return;
+                    }
                     editor.getCaretModel().moveToOffset(reformatted.getTextRange().getStartOffset());
                     if (reformatted instanceof PsiMethod) {
                         PsiTypeElement returnTypeElement = ((PsiMethod) reformatted).getReturnTypeElement();
@@ -188,7 +191,7 @@ public class GwtInconsistentAsyncInterfaceInspection extends BaseGwtInspection {
                             editor.getSelectionModel().setSelection(typeRange.getStartOffset(), typeRange.getEndOffset());
                         }
                     }
-                }
+                }, project.getUIAccess());
             }
             catch (IncorrectOperationException e) {
                 LOG.error(e);

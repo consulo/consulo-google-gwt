@@ -16,6 +16,7 @@
 
 package com.intellij.gwt.base.i18n;
 
+import consulo.navigation.NavigationRunner;
 import com.intellij.gwt.sdk.GwtVersion;
 import com.intellij.java.language.LanguageLevel;
 import com.intellij.java.language.codeInsight.AnnotationUtil;
@@ -65,7 +66,7 @@ public class GwtI18nUtil
 
 	public static void navigateToProperty(@Nonnull IProperty property)
 	{
-		property.navigate(true);
+		NavigationRunner.navigate(property.getPsiElement().getProject(), property, true);
 	}
 
 	public static String suggetsPropertyKey(@Nonnull String value, final PsiNameHelper nameHelper, final LanguageLevel languageLevel)
