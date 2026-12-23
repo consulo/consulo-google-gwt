@@ -34,7 +34,6 @@ import consulo.language.psi.PsiFile;
 import consulo.language.psi.PsiNamedElement;
 import consulo.usage.UsageInfo;
 import consulo.util.lang.Comparing;
-import consulo.util.lang.ref.Ref;
 
 import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
@@ -204,11 +203,9 @@ public class GwtRefactoringListenerProvider implements RefactoringElementListene
 			rename.setSearchInNonJavaFiles(false);
 			rename.setPreviewUsages(false);
 
+			// done inside the command of the rename which started it, so both are one undo step; its conflicts are not asked
 			UsageInfo[] usage = rename.findUsages();
-			if(rename.preprocessUsages(new Ref<UsageInfo[]>(usage)))
-			{
-				rename.doRefactoring(usage);
-			}
+			rename.doRefactoring(usage);
 		}
 		finally
 		{
